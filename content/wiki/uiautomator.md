@@ -37,6 +37,8 @@ adb shell cat /sdcard/window_dump.xml
   → [[uiautomator-dump-never-idle-on-countdown]]
 - WebView 의 내용은 늦게 채워진다. 자식 없는 WebView 노드가 나오면 아직 준비되지
   않은 것이다. → [[webview-accessibility-tree-arrives-late]]
+- 트리에는 화면 밖 노드와 고정 바(하단 탭 바 등)에 가린 노드도 들어 있다. 좌표를 그대로
+  누르면 위에 덮인 요소가 눌린다. → [[uiautomator-node-behind-bottom-nav]]
 - WebView 는 자식들의 텍스트를 부모에 합쳐 놓는다. 텍스트로 찾을 때 후보가
   여럿이면 라벨이 가장 짧은 것이 대개 그 버튼 자신이다. 긴 쪽은 화면 절반을 감싼
   컨테이너라 그 중심을 누르면 엉뚱한 곳이 눌린다.
