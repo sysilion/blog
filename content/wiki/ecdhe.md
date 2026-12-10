@@ -18,5 +18,5 @@ ECDHE 는 TLS 핸드셰이크에서 쓰는 키 교환 방식이다. 클라이언
 
 ## 알아둘 것
 
-- OpenSSL 은 0.9.8 에서 EC 암호 스위트를 들여왔고 1.0.0 부터 기본 목록에 넣었다. 다만 버전이 충분해도 특허 문제로 \`no-ec\` 옵션을 켜고 빌드한 배포판(예전 Solaris, RHEL 일부)은 ECDHE 를 하나도 모른다. 이런 클라이언트는 ECDHE 만 받는 서버와 공통 암호 스위트가 없어 \`handshake failure\` 로 끊긴다. \`openssl ciphers -v | grep -c ECDHE\` 가 0 이면 이 경우다.
+- OpenSSL 은 0.9.8 에서 EC 암호 스위트를 들여왔고 1.0.0 부터 기본 목록에 넣었다. 다만 버전이 충분해도 특허 문제로 `no-ec` 옵션을 켜고 빌드한 배포판(예전 Solaris, RHEL 일부)은 ECDHE 를 하나도 모른다. 이런 클라이언트는 ECDHE 만 받는 서버와 공통 암호 스위트가 없어 `handshake failure` 로 끊긴다. `openssl ciphers -v | grep -c ECDHE` 가 0 이면 이 경우다.
 - 서버 쪽 `ssl_ciphers` 를 ECDHE 계열로 좁히면 이런 오래된 클라이언트가 한꺼번에 떨어져 나간다. 조이기 전에 접속하는 클라이언트 목록을 먼저 본다.
