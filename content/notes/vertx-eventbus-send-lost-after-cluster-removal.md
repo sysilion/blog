@@ -1,7 +1,7 @@
 ---
 title: "클러스터를 걷어 낸 뒤 eventBus.send() 알림이 조용히 사라졌다"
 date: 2026-12-08T16:40:00+09:00
-draft: true
+draft: false
 tags: ["java", "vertx", "삽질"]
 summary: "Vert.x 클러스터를 없애고 프로세스를 나눴더니, 다른 프로세스로 가던 send() 가 받는 쪽 없이 버려졌다. 호스트 이름을 바꿔도 재시작 전까지 로그에 옛 이름이 붙었다."
 ---

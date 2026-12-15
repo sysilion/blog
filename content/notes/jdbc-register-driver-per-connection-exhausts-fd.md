@@ -1,7 +1,7 @@
 ---
 title: "연결마다 registerDriver 를 불렀더니 접속 실패 한 번에 FD 4096 이 찼다"
 date: 2026-12-14T20:30:00+09:00
-draft: true
+draft: false
 tags: ["java", "linux", "삽질"]
 summary: "DB 수집 코드가 연결할 때마다 JDBC 드라이버를 등록했다. 등록 목록이 쌓인 뒤 접속이 한 번 실패하면 DriverManager 가 등록된 수만큼 다시 시도하고, 소켓을 바로 닫지 않는 드라이버에서는 1.2초 만에 FD 4096 이 찼다."
 ---

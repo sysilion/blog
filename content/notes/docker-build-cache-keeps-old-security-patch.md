@@ -1,7 +1,7 @@
 ---
 title: "이미지를 다시 빌드했는데 보안 패치가 안 들어갔다: RUN 층 캐시"
 date: 2026-12-09T17:51:03+09:00
-draft: true
+draft: false
 tags: ["docker", "보안", "ci", "삽질"]
 summary: "RUN 줄 글자가 같으면 BuildKit 은 닷새 전 패키지 설치 층을 그대로 쓴다. --pull 로는 안 깨지고, 주기적인 builder prune 이 필요했다."
 ---
