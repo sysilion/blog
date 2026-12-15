@@ -6,7 +6,7 @@ tags: ["llm", "agent", "compaction", "sqlite", "오픈소스-분석"]
 summary: "namsh1114/cogito 는 로컬 LLM 앱 Strata Desktop 의 압축 엔진을 갈아 끼운다. 요약을 증분으로 쌓고, 원문에 없는 경로가 나오면 그 요약을 버리고 원본 대화를 남긴다."
 ---
 
-[namsh1114/cogito](https://github.com/namsh1114/cogito) 는 Windows 용 로컬 LLM 앱 Strata Desktop 에 끼워 쓰는 애드온이다.
+[namsh1114/cogito](https://github.com/namsh1114/cogito) 는 Windows 용 로컬 LLM 앱 [[strata|Strata Desktop]] 에 끼워 쓰는 애드온이다.
 2026년 12월 5일에 올라온 개인 프로젝트이고 라이선스는 MIT 다. Node.js 모듈 네 개, 그리고 Go 로 짠 트레이 앱과 설치기로 되어 있다.
 
 에이전트와 오래 대화하면 컨텍스트 창이 차고, 하네스가 앞부분을 요약해 접는다([[context-compaction]]).
