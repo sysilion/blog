@@ -124,6 +124,9 @@ node scripts/secret.mjs restore     # 비밀번호 → secret-src/*.md 가 되�
 | `node scripts/secret.mjs restore` | `content/secret/` → `secret-src/` 복원 |
 | `--force` | build에서는 변경이 없어도 재암호화, restore에서는 기존 평문 덮어쓰기 |
 | `--rekey` | 비밀번호 변경. 솔트를 새로 뽑고 전부 다시 암호화 |
+| `node scripts/secret.mjs forget` | macOS 키체인에 저장한 비밀번호 삭제 |
+
+macOS 에서는 터미널에서 한 번 입력해 검증된 비밀번호를 로그인 키체인(`blog-secret-passphrase`)에 저장하고, 다음부터 묻지 않습니다. TTY 가 없는 환경(에이전트, `!` 실행)에서도 동작합니다. 끄려면 `SECRET_NO_KEYCHAIN=1`.
 
 `restore` 는 이미 있는 평문을 덮어쓰지 않습니다. 내용이 다르면 건너뛰고 알려줍니다.
 손으로 고치던 원고가 날아가면 되살릴 방법이 없어서입니다. 덮어쓰려면 `--force` 를 붙입니다.

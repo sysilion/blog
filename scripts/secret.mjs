@@ -18,6 +18,10 @@
 //       SECRET_PASSPHRASE=... node scripts/secret.mjs
 //       --force    build: 변경 없어도 재암호화 / restore: 기존 평문 덮어쓰기
 //       --rekey    비밀번호를 바꾼다. 솔트를 새로 뽑고 전부 다시 암호화한다.
+//       node scripts/secret.mjs forget      macOS 키체인에 저장한 비밀번호를 지운다.
+//
+// macOS 에서는 TTY 로 한 번 입력해 검증이 통과한 비밀번호를 로그인 키체인에 저장하고,
+// 다음부터는 거기서 읽는다(프롬프트 없음, TTY 없는 환경에서도 동작). 끄려면 SECRET_NO_KEYCHAIN=1.
 
 import { execFileSync } from 'node:child_process';
 import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes, createHash } from 'node:crypto';
@@ -60,8 +64,81 @@ const b64 = (buf) => buf.toString('base64url');
 const unb64 = (s) => Buffer.from(s, 'base64url');
 
 // ── 비밀번호 ────────────────────────────────────────────────────────────
+// macOS 로그인 키체인. 저장소 밖, 사용자 계정 안에만 남는다.
+const KC_SERVICE = 'blog-secret-passphrase';
+const KC_ACCOUNT = ROOT;
+const useKeychain = () => process.platform === 'darwin' && !process.env.SECRET_NO_KEYCHAIN;
+
+// `security -w` 는 비ASCII(한글 등)가 섞인 값을 hex 로 바꿔 출력한다. 그래서 base64 로 감싸 저장한다.
+const KC_PREFIX = 'b64:';
+
+// 저장값에서 시도해 볼 비밀번호 후보들. 예전 형식(평문 저장 → hex 출력)도 받아 준다.
+function keychainRead() {
+  if (!useKeychain()) return null;
+  let raw;
+  try {
+    raw = execFileSync('security', ['find-generic-password', '-s', KC_SERVICE, '-a', KC_ACCOUNT, '-w'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).replace(/\n$/, '');
+  } catch {
+    return null; // 항목 없음
+  }
+  if (raw.startsWith(KC_PREFIX)) return [Buffer.from(raw.slice(KC_PREFIX.length), 'base64').toString('utf8')];
+  const candidates = [raw];
+  if (/^(?:[0-9a-f]{2})+$/i.test(raw)) candidates.push(Buffer.from(raw, 'hex').toString('utf8'));
+  return candidates;
+}
+
+function keychainWrite(passphrase) {
+  if (!useKeychain()) return;
+  // -U: 있으면 갱신. -w 값이 잠깐 프로세스 인자로 보이지만 같은 사용자 범위다.
+  const stored = KC_PREFIX + Buffer.from(passphrase, 'utf8').toString('base64');
+  execFileSync('security', ['add-generic-password', '-U', '-s', KC_SERVICE, '-a', KC_ACCOUNT, '-w', stored], {
+    stdio: 'ignore',
+  });
+}
+
+function keychainDelete() {
+  try {
+    execFileSync('security', ['delete-generic-password', '-s', KC_SERVICE, '-a', KC_ACCOUNT], { stdio: 'ignore' });
+    console.log('키체인에서 지웠다.');
+  } catch {
+    console.log('키체인에 저장된 비밀번호가 없다.');
+  }
+}
+
+// 비밀번호와 출처를 함께 돌려준다. 출처가 tty 면 검증 뒤 키체인에 저장한다.
+async function getPassphrase() {
+  if (process.env.SECRET_PASSPHRASE) return { passphrase: process.env.SECRET_PASSPHRASE, from: 'env' };
+  if (!REKEY) {
+    const saved = keychainRead();
+    if (saved) return { passphrase: saved, from: 'keychain' };
+  }
+  return { passphrase: await askPassphrase(REKEY ? '새 비밀번호' : '비밀번호'), from: 'tty' };
+}
+
+// 키체인 출처면 passphrase 가 후보 배열이다. 맞는 걸 찾아 { key, created, passphrase } 를 돌려준다.
+function unlock(passphrase, from, { allowCreate }) {
+  if (from === 'keychain') {
+    for (const [i, cand] of passphrase.entries()) {
+      try {
+        const result = loadKeychain(cand, { allowCreate: false });
+        if (i > 0) keychainWrite(cand); // 예전 형식이면 새 형식으로 고쳐 쓴다
+        return { ...result, passphrase: cand };
+      } catch { /* 다음 후보 */ }
+    }
+    throw new Error('키체인에 저장된 비밀번호가 맞지 않는다. `node scripts/secret.mjs forget` 후 다시 실행해라.');
+  }
+  const result = loadKeychain(passphrase, { allowCreate });
+  if (from === 'tty' && useKeychain()) {
+    keychainWrite(passphrase);
+    console.log('비밀번호를 macOS 키체인에 저장했다. 다음부터 묻지 않는다. (지우기: forget)');
+  }
+  return { ...result, passphrase };
+}
+
 async function askPassphrase(label = '비밀번호') {
-  if (process.env.SECRET_PASSPHRASE) return process.env.SECRET_PASSPHRASE;
   if (!process.stdin.isTTY) throw new Error('TTY 가 아니다. SECRET_PASSPHRASE 로 넘겨라.');
   process.stdout.write(`${label}: `);
   process.stdin.setRawMode(true);
@@ -154,9 +231,9 @@ async function build() {
   }
 
   const cache = readCache();
-  const passphrase = await askPassphrase();
-  if (!passphrase) throw new Error('비밀번호가 비었다.');
-  const { key, created } = loadKeychain(passphrase, { allowCreate: true });
+  const got = await getPassphrase();
+  if (!got.passphrase || got.passphrase.length === 0) throw new Error('비밀번호가 비었다.');
+  const { key, created, passphrase } = unlock(got.passphrase, got.from, { allowCreate: true });
   if (created) console.log(`키체인 생성: ${path.relative(ROOT, KEYCHAIN)}`);
   const pw = fingerprint(passphrase);
   // 솔트가 바뀌면 예전 암호문은 못 읽는다. 전부 다시 굽는다.
@@ -254,9 +331,9 @@ async function restore() {
     return;
   }
 
-  const passphrase = await askPassphrase();
-  if (!passphrase) throw new Error('비밀번호가 비었다.');
-  const { key } = loadKeychain(passphrase, { allowCreate: false });
+  const got = await getPassphrase();
+  if (!got.passphrase || got.passphrase.length === 0) throw new Error('비밀번호가 비었다.');
+  const { key, passphrase } = unlock(got.passphrase, got.from, { allowCreate: false });
   const pw = fingerprint(passphrase);
 
   fs.mkdirSync(SRC_DIR, { recursive: true });
@@ -315,9 +392,10 @@ async function restore() {
 try {
   if (COMMAND === 'build') await build();
   else if (COMMAND === 'restore') await restore();
+  else if (COMMAND === 'forget') keychainDelete();
   else {
     console.error(`모르는 명령: ${COMMAND}`);
-    console.error('사용: node scripts/secret.mjs [build|restore] [--force] [--rekey]');
+    console.error('사용: node scripts/secret.mjs [build|restore|forget] [--force] [--rekey]');
     process.exit(1);
   }
 } catch (err) {
