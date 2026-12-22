@@ -7,3 +7,6 @@ resources/_gen/
 secret-src/
 content/secretbuild/
 .secret-cache.json
+
+# 비밀글을 바꿔 쓰는 동안만 생기는 임시 폴더(암호문)
+.secret-staging/
