@@ -40,8 +40,9 @@ const stagedStubs = staged.filter(isStub);
 for (const p of stagedStubs) {
   let body = '';
   try {
-    body = execFileSync('git', ['show', `:${p}`], { encoding: 'utf8' });
+    body = execFileSync('git', ['show', `:${p}`], { encoding: 'utf8', maxBuffer: Infinity });
   } catch {
+    errors.push(`스테이징된 내용을 읽지 못해 확인할 수 없다: ${p}`);
     continue;
   }
   if (!/^secret_ct:/m.test(body)) {

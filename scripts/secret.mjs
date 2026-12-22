@@ -119,7 +119,7 @@ function keychainWrite(passphrase) {
     return true;
   } catch {
     // 원래 예외의 메시지에는 인자(저장하려던 값)가 그대로 들어 있다. 밖으로 내보내지 않는다.
-    console.error('macOS 키체인에 저장하지 못했다. 다음에 다시 물어본다.');
+    console.error('macOS 키체인에 저장하지 못했다. 예전 비밀번호가 저장돼 있었다면 `node scripts/secret.mjs forget` 으로 지워라.');
     return false;
   }
 }
@@ -142,13 +142,14 @@ function keychainDelete() {
 }
 
 // 비밀번호와 출처를 함께 돌려준다. 출처가 tty 면 검증 뒤 키체인에 저장한다.
-async function getPassphrase() {
+// 새 키를 만들 때(renew)는 저장된 비밀번호를 쓰지 않고 새로 묻는다.
+async function getPassphrase(renew = false) {
   if (process.env.SECRET_PASSPHRASE) return { passphrase: process.env.SECRET_PASSPHRASE, from: 'env' };
-  if (!REKEY) {
+  if (!renew) {
     const saved = keychainRead();
     if (saved) return { passphrase: saved, from: 'keychain' };
   }
-  return { passphrase: await askPassphrase(REKEY ? '새 비밀번호' : '비밀번호'), from: 'tty' };
+  return { passphrase: await askPassphrase(renew ? '새 비밀번호' : '비밀번호'), from: 'tty' };
 }
 
 // 지금 있는 data/secret.json 을 연다. 키체인 출처면 passphrase 가 후보 배열이라 맞는 걸 찾는다.
@@ -318,7 +319,7 @@ async function build() {
   }
 
   const cache = readCache();
-  const got = await getPassphrase();
+  const got = await getPassphrase(renew);
   if (!got.passphrase || got.passphrase.length === 0) throw new Error('비밀번호가 비었다.');
   const fresh = renew ? newKeychain(got.passphrase) : null;
   const key = fresh ? fresh.key : unlock(got);

@@ -92,3 +92,10 @@ test('비밀글과 무관한 커밋은 조용히 통과한다', (t) => {
   site.git('add', '.');
   assert.deepEqual(site.hook(), { code: 0, out: '' });
 });
+
+test('1MB 가 넘는 평문도 걸린다', (t) => {
+  const site = committed(t);
+  site.write('content/secret/big.md', '---\ntitle: x\n---\n' + 'plain text\n'.repeat(120000));
+  site.git('add', '.');
+  assert.match(site.hook().out, /평문으로 보인다: content\/secret\/big\.md/);
+});
