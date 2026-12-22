@@ -98,8 +98,9 @@ hugo new content notes/my-note.md  # archetypes/notes.md 사용
 GitHub Pages 에는 서버 인증을 걸 수 없어서 이렇게 했습니다.
 
 키는 사이트 전체에 하나라서, 비밀번호를 한 번 넣으면 그 브라우저에서 비밀글이 전부 열립니다
-(글마다 다른 건 IV 뿐입니다). 유도한 키는 `sessionStorage` 에 두었다가 탭을 닫으면 사라지고,
-'30일 기억'을 고르면 `localStorage` 에 저장합니다. 어느 쪽이든 브라우저 밖으로 나가지 않습니다.
+(글마다 다른 건 IV 뿐입니다). 유도한 키는 원문을 꺼낼 수 없는 형태로 IndexedDB 에 둡니다. 다른 탭에서는
+다시 묻고, 탭을 닫거나 하루 동안 쓰지 않으면 다시 넣어야 합니다. 'Remember in this browser for 30 days' 를
+고르면 30일 동안 묻지 않습니다. 어느 쪽이든 브라우저 밖으로 나가지 않습니다.
 지우려면 제목 옆 `Lock` 버튼을 누릅니다.
 
 클론한 직후 한 번, 커밋 훅을 켭니다. 이 설정은 클론에 따라오지 않습니다. 평문이 `content/secret/` 에
@@ -176,6 +177,8 @@ date: 2026-09-10T15:00:00+09:00
   CI 는 암호화된 스텁을 빌드만 합니다. Actions secret 에 넣으면 노출될 곳만 하나 늘어납니다.
 - WebCrypto 는 [보안 컨텍스트](https://developer.mozilla.org/docs/Web/Security/Secure_Contexts)(`https` 나 `localhost`)에서만
   동작합니다. LAN IP(`192.168.x.x`)로 열면 잠금이 풀리지 않습니다.
+- 저장된 키의 원문은 스크립트로 읽을 수 없지만, 같은 오리진(`bizu.is-a.dev`)에서 도는 스크립트가 그 브라우저
+  안에서 키를 쓰는 것까지는 막지 못합니다. 공용 컴퓨터에서는 기억하기를 켜지 말고, 다 봤으면 `Lock` 을 누르세요.
 - 본문을 고쳤으면 `node scripts/secret.mjs` 를 다시 돌립니다. 바뀐 게 없으면 건너뛰고,
   `--force` 를 주면 강제로 다시 합니다. 변경 여부는 `.secret-cache.json`(이것도 `.gitignore`)으로 판단합니다.
 - 복호화한 본문에는 PaperMod 의 코드 복사 버튼이 없습니다. 그 버튼은 빌드할 때 붙기 때문입니다.
