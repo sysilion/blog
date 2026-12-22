@@ -136,4 +136,21 @@ test('비밀글 열기와 키 보관', { skip }, async (t) => {
     await tab.reload();
     assert.equal(await isOpen(tab), true);
   });
+
+  await t.test('깨진 글을 열어도 키를 버리지 않고, 비밀번호 탓으로 돌리지 않는다', async () => {
+    await tab.go(`${base}secret/broken/`);
+    assert.match(await tab.eval(`document.getElementById('secret-gate').textContent`), /could not be decrypted/);
+    await tab.go(page);
+    assert.equal(await isOpen(tab), true);
+  });
+
+  await t.test('비밀번호가 바뀌어 안 맞는 키는 버리고 다시 묻는다', async () => {
+    await lockAll(tab);
+    const stale = JSON.stringify({ k: Buffer.alloc(32, 1).toString('base64'), exp: 0 });
+    await tab.eval(`sessionStorage.setItem('blog-secret-key', ${JSON.stringify(stale)})`);
+    await tab.reload();
+    assert.equal(await isOpen(tab), false);
+    assert.doesNotMatch(await stored(tab), /blog-secret/);
+    await enter(tab);
+  });
 });
