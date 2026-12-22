@@ -1,0 +1,45 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # 배포와 같은 버전을 쓴다. 버전은 deploy.yml 한 곳에만 적는다.
+      - name: Install Hugo CLI
+        run: |
+          HUGO_VERSION=$(sed -n 's/^ *HUGO_VERSION: *//p' .github/workflows/deploy.yml)
+          wget -qO ${{ runner.temp }}/hugo.deb \
+            https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb \
+          && sudo dpkg -i ${{ runner.temp }}/hugo.deb
+
+      - name: Theme copies match their upstream baseline
+        run: node scripts/theme-drift.mjs
+
+      - name: Tests
+        run: node --test tests/*.test.mjs
+
+      - name: Build
+        run: hugo --gc --minify --panicOnWarning
