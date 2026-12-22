@@ -18,6 +18,7 @@
 //       SECRET_PASSPHRASE=... node scripts/secret.mjs
 //       --force    build: 변경 없어도 재암호화 / restore: 기존 평문 덮어쓰기
 //       --rekey    비밀번호를 바꾼다. 솔트를 새로 뽑고 전부 다시 암호화한다.
+//                  평문 없는 스텁이 있으면 거부한다(먼저 restore).
 //       node scripts/secret.mjs forget      macOS 키체인에 저장한 비밀번호를 지운다.
 //
 // macOS 에서는 TTY 로 한 번 입력해 검증이 통과한 비밀번호를 로그인 키체인에 저장하고,
@@ -36,6 +37,8 @@ const BUILD_DIR = path.join(ROOT, 'content', 'secretbuild');
 const OUT_DIR = path.join(ROOT, 'content', 'secret');
 const KEYCHAIN = path.join(ROOT, 'data', 'secret.json');
 const CACHE = path.join(ROOT, '.secret-cache.json');
+// 새 결과물을 모아 두는 곳. rename 이 되도록 저장소와 같은 디스크에 둔다. 암호문만 들어간다.
+const STAGE_DIR = path.join(ROOT, '.secret-staging');
 
 const ITERATIONS = 600000; // PBKDF2-SHA256. OWASP 2023 권고치
 const TAG_BYTES = 16; // AES-GCM 인증 태그
@@ -91,12 +94,27 @@ function keychainRead() {
 }
 
 function keychainWrite(passphrase) {
-  if (!useKeychain()) return;
+  if (!useKeychain()) return false;
   // -U: 있으면 갱신. -w 값이 잠깐 프로세스 인자로 보이지만 같은 사용자 범위다.
   const stored = KC_PREFIX + Buffer.from(passphrase, 'utf8').toString('base64');
-  execFileSync('security', ['add-generic-password', '-U', '-s', KC_SERVICE, '-a', KC_ACCOUNT, '-w', stored], {
-    stdio: 'ignore',
-  });
+  try {
+    execFileSync('security', ['add-generic-password', '-U', '-s', KC_SERVICE, '-a', KC_ACCOUNT, '-w', stored], {
+      stdio: 'ignore',
+    });
+    return true;
+  } catch {
+    // 원래 예외의 메시지에는 인자(저장하려던 값)가 그대로 들어 있다. 밖으로 내보내지 않는다.
+    console.error('macOS 키체인에 저장하지 못했다. 다음에 다시 물어본다.');
+    return false;
+  }
+}
+
+// TTY 로 받은 비밀번호만 저장한다. 그 비밀번호로 여는 data/secret.json 이 디스크에 있을 때만 부른다.
+function rememberPassphrase({ passphrase, from }) {
+  if (from !== 'tty' || !useKeychain()) return;
+  if (keychainWrite(passphrase)) {
+    console.log('비밀번호를 macOS 키체인에 저장했다. 다음부터 묻지 않는다. (지우기: forget)');
+  }
 }
 
 function keychainDelete() {
@@ -118,24 +136,21 @@ async function getPassphrase() {
   return { passphrase: await askPassphrase(REKEY ? '새 비밀번호' : '비밀번호'), from: 'tty' };
 }
 
-// 키체인 출처면 passphrase 가 후보 배열이다. 맞는 걸 찾아 { key, created, passphrase } 를 돌려준다.
-function unlock(passphrase, from, { allowCreate }) {
+// 지금 있는 data/secret.json 을 연다. 키체인 출처면 passphrase 가 후보 배열이라 맞는 걸 찾는다.
+function unlock({ passphrase, from }) {
   if (from === 'keychain') {
     for (const [i, cand] of passphrase.entries()) {
       try {
-        const result = loadKeychain(cand, { allowCreate: false });
+        const key = openKeychain(cand);
         if (i > 0) keychainWrite(cand); // 예전 형식이면 새 형식으로 고쳐 쓴다
-        return { ...result, passphrase: cand };
+        return key;
       } catch { /* 다음 후보 */ }
     }
     throw new Error('키체인에 저장된 비밀번호가 맞지 않는다. `node scripts/secret.mjs forget` 후 다시 실행해라.');
   }
-  const result = loadKeychain(passphrase, { allowCreate });
-  if (from === 'tty' && useKeychain()) {
-    keychainWrite(passphrase);
-    console.log('비밀번호를 macOS 키체인에 저장했다. 다음부터 묻지 않는다. (지우기: forget)');
-  }
-  return { ...result, passphrase };
+  const key = openKeychain(passphrase);
+  rememberPassphrase({ passphrase, from });
+  return key;
 }
 
 async function askPassphrase(label = '비밀번호') {
@@ -160,7 +175,6 @@ async function askPassphrase(label = '비밀번호') {
   return pw;
 }
 
-const fingerprint = (pw) => createHash('sha256').update(`fp ${pw}`).digest('hex').slice(0, 16);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const readCache = () => (fs.existsSync(CACHE) ? JSON.parse(fs.readFileSync(CACHE, 'utf8')) : {});
 
@@ -182,29 +196,60 @@ function unseal(key, ivB64, ctB64) {
 }
 
 // data/secret.json — 솔트·반복횟수·검증값. 비밀이 아니라서 커밋된다.
-function loadKeychain(passphrase, { allowCreate }) {
-  if (fs.existsSync(KEYCHAIN) && !REKEY) {
-    const kc = JSON.parse(fs.readFileSync(KEYCHAIN, 'utf8'));
-    const key = pbkdf2Sync(passphrase, unb64(kc.salt), kc.iter, 32, 'sha256');
-    try {
-      if (unseal(key, kc.check_iv, kc.check_ct) !== CHECK) throw new Error();
-    } catch {
-      throw new Error('기존 비밀글과 다른 비밀번호다. 바꾸려면 --rekey (전부 다시 암호화된다).');
-    }
-    return { key, created: false };
+function openKeychain(passphrase) {
+  if (!fs.existsSync(KEYCHAIN)) throw new Error(`키체인이 없다: ${path.relative(ROOT, KEYCHAIN)}`);
+  const kc = JSON.parse(fs.readFileSync(KEYCHAIN, 'utf8'));
+  const key = pbkdf2Sync(passphrase, unb64(kc.salt), kc.iter, 32, 'sha256');
+  try {
+    if (unseal(key, kc.check_iv, kc.check_ct) !== CHECK) throw new Error();
+  } catch {
+    throw new Error('기존 비밀글과 다른 비밀번호다. 바꾸려면 --rekey (전부 다시 암호화된다).');
   }
+  return key;
+}
 
-  if (!allowCreate) throw new Error(`키체인이 없다: ${path.relative(ROOT, KEYCHAIN)}`);
-
+// 새 키체인을 메모리에만 만든다. 디스크에는 스텁과 함께 publish() 가 쓴다.
+function newKeychain(passphrase) {
   const salt = randomBytes(16);
   const key = pbkdf2Sync(passphrase, salt, ITERATIONS, 32, 'sha256');
   const check = seal(key, CHECK);
-  fs.mkdirSync(path.dirname(KEYCHAIN), { recursive: true });
-  fs.writeFileSync(
-    KEYCHAIN,
-    JSON.stringify({ v: 1, iter: ITERATIONS, salt: b64(salt), check_iv: check.iv, check_ct: check.ct }, null, 2) + '\n'
+  const json =
+    JSON.stringify({ v: 1, iter: ITERATIONS, salt: b64(salt), check_iv: check.iv, check_ct: check.ct }, null, 2) + '\n';
+  return { key, json };
+}
+
+// 스텁들과 키체인을 한꺼번에 바꾼다. outputs: [{ target, text }]
+// 먼저 전부 임시로 써 두고 rename 만 몰아서 한다. 도중에 실패하면 옛 내용으로 되돌린다.
+function publish(outputs, cache) {
+  const backup = new Map(
+    [CACHE, ...outputs.map((o) => o.target)].map((f) => [f, fs.existsSync(f) ? fs.readFileSync(f) : null])
   );
-  return { key, created: true };
+  fs.rmSync(STAGE_DIR, { recursive: true, force: true });
+  fs.mkdirSync(STAGE_DIR);
+  try {
+    outputs.forEach((o, i) => fs.writeFileSync(path.join(STAGE_DIR, String(i)), o.text));
+    try {
+      // 캐시를 먼저 치운다. 여기서 프로세스가 죽어도 다음 build 와 커밋 훅이 '변경 없음' 으로 넘기지 않는다.
+      fs.rmSync(CACHE, { force: true });
+      outputs.forEach((o, i) => {
+        fs.mkdirSync(path.dirname(o.target), { recursive: true });
+        fs.renameSync(path.join(STAGE_DIR, String(i)), o.target);
+      });
+      fs.writeFileSync(CACHE, JSON.stringify(cache, null, 2));
+    } catch (err) {
+      for (const [file, old] of backup) {
+        try {
+          if (old === null) fs.rmSync(file, { force: true });
+          else if (!fs.existsSync(file) || !fs.readFileSync(file).equals(old)) fs.writeFileSync(file, old);
+        } catch {
+          console.error(`되돌리지 못했다: ${path.relative(ROOT, file)} (git 으로 복구해라)`);
+        }
+      }
+      throw err;
+    }
+  } finally {
+    fs.rmSync(STAGE_DIR, { recursive: true, force: true });
+  }
 }
 
 // 스텁 프론트매터에서 암호문을 꺼낸다.
@@ -218,6 +263,18 @@ const stubs = () =>
     ? fs.readdirSync(OUT_DIR).filter((f) => f.endsWith('.md') && f !== '_index.md').sort()
     : [];
 
+// 스텁이 지금 키로 실제로 열리는가. 캐시만 믿으면 다른 키로 잠긴 스텁을 '변경 없음' 으로 넘길 수 있다.
+function opensWith(key, slug) {
+  try {
+    const fm = readStub(path.join(OUT_DIR, `${slug}.md`));
+    unseal(key, fm.secret_iv, fm.secret_ct);
+    unseal(key, fm.secret_title_iv, fm.secret_title_ct);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ── build ───────────────────────────────────────────────────────────────
 async function build() {
   const sources = fs.existsSync(SRC_DIR)
@@ -230,18 +287,27 @@ async function build() {
     return;
   }
 
+  // 솔트가 바뀌면 예전 암호문은 못 읽는다. 전부 다시 구울 수 있을 때만 새 키체인을 만든다.
+  const hasKeychain = fs.existsSync(KEYCHAIN);
+  const renew = REKEY || !hasKeychain;
+  const orphans = stubs().filter((f) => !sources.includes(f));
+  const lost = renew ? orphans.filter((f) => readStub(path.join(OUT_DIR, f))) : [];
+  if (lost.length) {
+    throw new Error(
+      `평문 없는 스텁이 있어 키를 새로 만들 수 없다: ${lost.join(', ')}\n` +
+        '그대로 진행하면 이 글들은 새 비밀번호로 열리지 않는다.\n' +
+        (hasKeychain
+          ? '`node scripts/secret.mjs restore` 로 원문을 되살리거나(지금 비밀번호 필요), 필요 없는 스텁은 지우고 다시 실행해라.'
+          : 'data/secret.json 이 없다. git 에서 먼저 되살려라.')
+    );
+  }
+
   const cache = readCache();
   const got = await getPassphrase();
   if (!got.passphrase || got.passphrase.length === 0) throw new Error('비밀번호가 비었다.');
-  const { key, created, passphrase } = unlock(got.passphrase, got.from, { allowCreate: true });
-  if (created) console.log(`키체인 생성: ${path.relative(ROOT, KEYCHAIN)}`);
-  const pw = fingerprint(passphrase);
-  // 솔트가 바뀌면 예전 암호문은 못 읽는다. 전부 다시 굽는다.
-  const rebuildAll = FORCE || REKEY || created;
-
-  // 평문을 임시로 content/secretbuild/ 에 넣고 hugo 로 렌더한다.
-  fs.rmSync(BUILD_DIR, { recursive: true, force: true });
-  fs.mkdirSync(BUILD_DIR, { recursive: true });
+  const fresh = renew ? newKeychain(got.passphrase) : null;
+  const key = fresh ? fresh.key : unlock(got);
+  const rebuildAll = FORCE || renew;
 
   const docs = [];
   for (const file of sources) {
@@ -251,21 +317,24 @@ async function build() {
     const unchanged =
       !rebuildAll &&
       cache[slug]?.digest === digest &&
-      cache[slug]?.pw === pw &&
-      fs.existsSync(path.join(OUT_DIR, `${slug}.md`));
+      opensWith(key, slug);
     docs.push({ slug, raw, fm: frontMatter(raw), digest, unchanged });
-    if (!unchanged) fs.writeFileSync(path.join(BUILD_DIR, `${slug}.md`), raw);
   }
 
   const todo = docs.filter((d) => !d.unchanged);
   if (todo.length === 0) {
-    fs.rmSync(BUILD_DIR, { recursive: true, force: true });
     console.log(`변경 없음. ${docs.length}개 그대로 (--force 로 강제 재암호화).`);
     return;
   }
 
+  const outputs = [];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-secret-'));
   try {
+    // 평문을 임시로 content/secretbuild/ 에 넣고 hugo 로 렌더한다.
+    fs.rmSync(BUILD_DIR, { recursive: true, force: true });
+    fs.mkdirSync(BUILD_DIR, { recursive: true });
+    for (const doc of todo) fs.writeFileSync(path.join(BUILD_DIR, `${doc.slug}.md`), doc.raw);
+
     // --buildFuture 가 없으면 미래 날짜 글이 통째로 빠진다. draft 와는 별개 스위치다.
     execFileSync(
       'hugo',
@@ -273,7 +342,6 @@ async function build() {
       { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'] }
     );
 
-    fs.mkdirSync(OUT_DIR, { recursive: true });
     for (const doc of todo) {
       const rendered = path.join(tmp, 'secretbuild', doc.slug, 'index.html');
       if (!fs.existsSync(rendered)) {
@@ -304,8 +372,8 @@ async function build() {
         '---',
         '',
       ];
-      fs.writeFileSync(path.join(OUT_DIR, `${doc.slug}.md`), lines.join('\n'));
-      cache[doc.slug] = { digest: doc.digest, pw };
+      outputs.push({ target: path.join(OUT_DIR, `${doc.slug}.md`), text: lines.join('\n') });
+      cache[doc.slug] = { digest: doc.digest };
       console.log(`암호화 ${doc.slug}  ${html.length}B → ${body.ct.length}B`);
     }
   } finally {
@@ -313,18 +381,23 @@ async function build() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 
-  // 원본이 사라진 스텁은 알려만 준다. 지우는 건 사람이 판단할 일.
-  for (const f of stubs()) {
-    const slug = path.basename(f, '.md');
-    if (!docs.some((d) => d.slug === slug)) console.log(`평문 없는 스텁: content/secret/${f}`);
+  // 여기까지 왔으면 전부 구워졌다. 스텁·키체인·캐시를 한꺼번에 바꾸고, 그다음에 새 비밀번호를 기억한다.
+  if (fresh) outputs.push({ target: KEYCHAIN, text: fresh.json });
+  publish(outputs, cache);
+  if (fresh) {
+    console.log(`키체인 생성: ${path.relative(ROOT, KEYCHAIN)}`);
+    rememberPassphrase(got);
   }
 
-  fs.writeFileSync(CACHE, JSON.stringify(cache, null, 2));
+  // 원본이 사라진 스텁은 알려만 준다. 지우는 건 사람이 판단할 일.
+  for (const f of orphans) console.log(`평문 없는 스텁: content/secret/${f}`);
+
   console.log('\n완료. content/secret/ 와 data/secret.json 을 커밋하면 된다.');
 }
 
 // ── restore ─────────────────────────────────────────────────────────────
 async function restore() {
+  if (REKEY) throw new Error('--rekey 는 build 에만 쓴다.');
   const files = stubs();
   if (files.length === 0) {
     console.log(`암호문이 없다: ${path.relative(ROOT, OUT_DIR)}/*.md`);
@@ -333,8 +406,7 @@ async function restore() {
 
   const got = await getPassphrase();
   if (!got.passphrase || got.passphrase.length === 0) throw new Error('비밀번호가 비었다.');
-  const { key, passphrase } = unlock(got.passphrase, got.from, { allowCreate: false });
-  const pw = fingerprint(passphrase);
+  const key = unlock(got);
 
   fs.mkdirSync(SRC_DIR, { recursive: true });
   const cache = readCache();
@@ -371,14 +443,14 @@ async function restore() {
     if (fs.existsSync(target) && !FORCE) {
       const same = fs.readFileSync(target, 'utf8') === doc.source;
       console.log(`건너뜀 ${slug}  ${same ? '이미 같다' : '로컬 평문이 다르다 (--force 로 덮어쓰기)'}`);
-      if (same) cache[slug] = { digest: sha256(doc.source), pw };
+      if (same) cache[slug] = { digest: sha256(doc.source) };
       skipped++;
       continue;
     }
 
     fs.writeFileSync(target, doc.source);
     // 캐시를 채워두면 다음 build 가 불필요한 재암호화를 건너뛴다.
-    cache[slug] = { digest: sha256(doc.source), pw };
+    cache[slug] = { digest: sha256(doc.source) };
     written++;
     console.log(`복원   ${slug}  → secret-src/${slug}.md  (${doc.title})`);
   }
