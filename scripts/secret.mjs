@@ -50,6 +50,21 @@ const REKEY = args.includes('--rekey');
 const COMMAND = args.find((a) => !a.startsWith('-')) ?? 'build';
 
 // ── 프론트매터 ──────────────────────────────────────────────────────────
+// 값 하나를 YAML 규칙대로 읽는다. 따옴표 밖의 ' #' 부터는 주석이다. 빈 값은 undefined.
+function scalar(text) {
+  const dq = text.match(/^"((?:[^"\\]|\\.)*)"\s*(?:\s#.*)?$/);
+  if (dq) {
+    try {
+      return JSON.parse(`"${dq[1]}"`);
+    } catch {
+      return dq[1].replace(/\\(["\\])/g, '$1'); // \x41 처럼 JSON 에 없는 이스케이프는 그대로 둔다
+    }
+  }
+  const sq = text.match(/^'((?:[^']|'')*)'\s*(?:\s#.*)?$/);
+  if (sq) return sq[1].replace(/''/g, "'");
+  return text.replace(/(^|\s)#.*$/, '').trim() || undefined;
+}
+
 // 전체 YAML 파서는 필요 없다. 최상위 스칼라 몇 개만 읽는다.
 function frontMatter(raw) {
   const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
@@ -57,7 +72,7 @@ function frontMatter(raw) {
   const fm = {};
   for (const line of m[1].split(/\r?\n/)) {
     const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
-    if (kv) fm[kv[1]] = kv[2].trim().replace(/^["'](.*)["']$/, '$1');
+    if (kv) fm[kv[1]] = scalar(kv[2].trim());
   }
   return fm;
 }

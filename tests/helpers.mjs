@@ -1,5 +1,6 @@
 // 임시 저장소에 스크립트·레이아웃만 복사하고 가짜 비밀글·가짜 암호로 돌린다.
 // 실제 secret-src/, content/secret/, macOS 키체인은 건드리지 않는다.
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createDecipheriv, pbkdf2Sync } from 'node:crypto';
 import fs from 'node:fs';
@@ -71,3 +72,18 @@ export function makeSite(t) {
   };
   return site;
 }
+
+export const OLD = 'old fake passphrase';
+export const NEW = 'new fake passphrase';
+
+// 가짜 비밀글을 OLD 로 잠근 저장소
+export function built(t, slugs = ['a', 'b']) {
+  const site = makeSite(t);
+  for (const s of slugs) site.source(s);
+  const r = site.secret(OLD);
+  assert.equal(r.code, 0, r.out);
+  return site;
+}
+
+export const snapshot = (site, slugs = ['a', 'b']) =>
+  ['data/secret.json', '.secret-cache.json', ...slugs.map((s) => `content/secret/${s}.md`)].map(site.read);
