@@ -100,14 +100,21 @@ GitHub Pages 에는 서버 인증을 걸 수 없어서 이렇게 했습니다.
 키는 사이트 전체에 하나라서, 비밀번호를 한 번 넣으면 그 브라우저에서 비밀글이 전부 열립니다
 (글마다 다른 건 IV 뿐입니다). 유도한 키는 `sessionStorage` 에 두었다가 탭을 닫으면 사라지고,
 '30일 기억'을 고르면 `localStorage` 에 저장합니다. 어느 쪽이든 브라우저 밖으로 나가지 않습니다.
-지우려면 제목 옆 '잠그기' 버튼을 누릅니다.
+지우려면 제목 옆 `Lock` 버튼을 누릅니다.
+
+클론한 직후 한 번, 커밋 훅을 켭니다. 이 설정은 클론에 따라오지 않습니다. 평문이 `content/secret/` 에
+들어가거나, 재암호화를 빠뜨리거나, 스텁과 `data/secret.json` 중 하나만 커밋하는 실수를 막아 줍니다.
+
+```bash
+git config core.hooksPath githooks
+```
 
 ```bash
 mkdir -p secret-src
 $EDITOR secret-src/my-secret.md     # 평문. secret-src/ 는 .gitignore 됨
 node scripts/secret.mjs             # 비밀번호를 물어보고 암호화
 hugo server -D                      # localhost 에서 확인
-git add content/secret && git commit && git push
+git add content/secret data/secret.json && git commit && git push
 ```
 
 새로 클론한 곳에서는 반대로 풀면 됩니다. 암호문 안에 원본 마크다운도 들어 있습니다.
@@ -115,6 +122,7 @@ git add content/secret && git commit && git push
 ```bash
 git clone --recurse-submodules https://github.com/sysilion/blog.git
 cd blog
+git config core.hooksPath githooks  # 커밋 훅 켜기
 node scripts/secret.mjs restore     # 비밀번호 → secret-src/*.md 가 되살아난다
 ```
 
@@ -131,12 +139,15 @@ macOS 에서는 터미널에서 한 번 입력해 검증된 비밀번호를 로�
 `restore` 는 이미 있는 평문을 덮어쓰지 않습니다. 내용이 다르면 건너뛰고 알려줍니다.
 손으로 고치던 원고가 날아가면 되살릴 방법이 없어서입니다. 덮어쓰려면 `--force` 를 붙입니다.
 
+`--rekey` 는 전부 다시 암호화한 뒤에 한꺼번에 바꿉니다. 도중에 실패하면 아무것도 바뀌지 않습니다.
+평문 없는 스텁이 있으면 그 글이 새 비밀번호로 열리지 않게 되므로 거부합니다. 먼저 `restore` 를 돌리세요.
+
 평문 프론트매터는 이렇게 씁니다.
 
 ```yaml
 ---
 title: "실제 제목"              # 암호문 안에 들어간다. 풀어야 보인다
-publicTitle: "비밀글"           # 목록·잠금 화면에 뜰 제목. 생략하면 "비밀글"
+publicTitle: "비밀글"           # 목록·잠금 화면에 뜰 제목. 생략하면 "Secret"
 date: 2026-09-10T15:00:00+09:00
 ---
 ```

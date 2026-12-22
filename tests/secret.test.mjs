@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { OLD, built } from './helpers.mjs';
+import { OLD, built, makeSite } from './helpers.mjs';
 
 test('build → restore 왕복, 두 번째 build 는 변경 없음', (t) => {
   const site = built(t);
@@ -30,4 +30,13 @@ test('같은 비밀번호라도 다른 솔트로 잠긴 스텁은 변경 없음�
   const r = site.secret(OLD);
   assert.equal(r.code, 0, r.out);
   assert.equal(site.open('b', OLD).title, 'Title b');
+});
+
+test('커밋 훅이 꺼져 있으면 알려준다', (t) => {
+  const site = makeSite(t);
+  assert.doesNotMatch(site.secret(OLD).out, /가드가 꺼져/); // git 저장소가 아니면 조용하다
+  site.git('init', '-q');
+  assert.match(site.secret(OLD).out, /git config core\.hooksPath githooks/);
+  site.git('config', 'core.hooksPath', 'githooks');
+  assert.doesNotMatch(site.secret(OLD).out, /가드가 꺼져/);
 });

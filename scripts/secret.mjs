@@ -475,8 +475,25 @@ async function restore() {
   if (written) console.log('secret-src/ 는 .gitignore 다. 커밋되지 않는다.');
 }
 
+// 커밋 훅은 클론에 따라오지 않는다. 꺼져 있으면 비밀글 가드 없이 작업하게 되므로 알려준다.
+function warnIfHookIsOff() {
+  let hooks;
+  try {
+    hooks = execFileSync('git', ['rev-parse', '--git-path', 'hooks'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return; // git 저장소가 아니다
+  }
+  if (path.resolve(ROOT, hooks) === path.join(ROOT, 'githooks')) return;
+  console.error('경고: 비밀글 커밋 가드가 꺼져 있다. → git config core.hooksPath githooks');
+}
+
 // ── 진입점 ──────────────────────────────────────────────────────────────
 try {
+  if (COMMAND === 'build' || COMMAND === 'restore') warnIfHookIsOff();
   if (COMMAND === 'build') await build();
   else if (COMMAND === 'restore') await restore();
   else if (COMMAND === 'forget') keychainDelete();
