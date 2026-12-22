@@ -195,6 +195,9 @@ date: 2026-09-10T15:00:00+09:00
 | `content/secret/` | 비밀글 암호문 스텁 |
 | `data/secret.json` | 비밀글 키체인: 솔트, 반복횟수, 검증값 (비밀 아님, 커밋됨) |
 | `scripts/secret.mjs` | 비밀글 암호화기·복원기 |
+| `scripts/theme-drift.mjs` | 테마 복사본이 원본과 어긋났는지 검사 |
+| `githooks/pre-commit` | 비밀글 커밋 가드 |
+| `tests/` | 비밀글·커밋 훅·위키링크 테스트 |
 | `layouts/_partials/secret/vault.html` | 비밀번호 입력폼, 키 유도, 캐시 (공용) |
 | `layouts/secret/single.html` | 비밀글 본문 복호화 |
 | `layouts/secret/list.html` | 비밀글 목록 + 제목 복호화 |
@@ -207,9 +210,20 @@ date: 2026-09-10T15:00:00+09:00
 | `static/` | 그대로 복사되는 정적 파일 (favicon 등) |
 | `themes/PaperMod` | 테마 (git submodule) |
 | `.github/workflows/deploy.yml` | 빌드·배포 자동화 |
+| `.github/workflows/check.yml` | PR·main 에서 테스트와 빌드 확인 |
 
 ## 테마 업데이트
 
 ```bash
 git submodule update --remote --merge themes/PaperMod
+node scripts/theme-drift.mjs     # 복사해 고친 레이아웃의 원본이 바뀌었는지 확인
+```
+
+테마 파일을 통째로 복사해 고친 것이 `layouts/` 에 네 개 있습니다. 원본이 바뀌었다고 나오면 안내된 diff 를
+복사본에 옮기고, 복사본 머리의 '기준 원본' 줄을 고칩니다. CI 도 같은 검사를 합니다.
+
+## 테스트
+
+```bash
+node --test tests/*.test.mjs     # 가짜 비밀글로 임시 폴더에서 돈다. Node 22 이상, hugo, Chrome 필요
 ```

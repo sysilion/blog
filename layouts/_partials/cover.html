@@ -1,7 +1,8 @@
 {{- /*
   PaperMod 원본(themes/PaperMod/layouts/_partials/cover.html) 복사본.
   cover.image 가 없는 글에 자동 커버를 붙이는 else 분기만 더했다. → _partials/cover/auto.html
-  테마를 업데이트하면 원본과 diff 해볼 것.
+  기준 원본: 969bebd blob 460e490e26b0475fbe7f2d35c70f54a3ca7a6df4
+  원본이 바뀌면 scripts/theme-drift.mjs 가 알려준다. 변경을 옮긴 뒤 위 줄을 고칠 것.
 */ -}}
 {{- with .cxt}} {{/* Apply proper context from dict */}}
 {{- if (and .Params.cover.image (not $.isHidden)) }}
@@ -19,10 +20,7 @@
     {{- /* If we have the image in pageBundle or globalResources we can process the image */}}
 
     {{- $sizes := (slice "360" "480" "720" "1080" "1500") }}
-    {{- $processableFormats := (slice "jpg" "jpeg" "png" "tif" "bmp" "gif") -}}
-    {{- if hugo.IsExtended -}}
-        {{- $processableFormats = $processableFormats | append "webp" -}}
-    {{- end -}}
+    {{- $processableFormats := (slice "jpg" "jpeg" "png" "tif" "bmp" "gif" "webp") -}}
 
     {{- $imgdl := (.Params.cover.image) | absURL }}
     {{- if $cover -}}

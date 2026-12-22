@@ -1,3 +1,9 @@
+{{- /*
+  PaperMod 원본(themes/PaperMod/layouts/_partials/templates/schema_json.html) 복사본.
+  articleBody 에서 위키링크를 해석하는 것만 다르다.
+  기준 원본: 969bebd blob 157c7289ceb3bf51138f6535047012629c410cdf
+  원본이 바뀌면 scripts/theme-drift.mjs 가 알려준다. 변경을 옮긴 뒤 위 줄을 고칠 것.
+*/ -}}
 {{ if .IsHome }}
 <script type="application/ld+json">
 {
@@ -26,7 +32,7 @@
 {{- $lang_url := strings.TrimPrefix ( printf "%s/" .Lang) $url }}
 {{- $bc_list := (split $lang_url "/")}}
 
-{{- $scratch := newScratch }}
+{{- $path := "" }}
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -34,8 +40,8 @@
   "itemListElement": [
   {{- range $index, $element := $bc_list }}
 
-    {{- $scratch.Add "path" (printf "%s/" $element ) | safeJS }}
-    {{- $bc_pg := site.GetPage ($scratch.Get "path") -}}
+    {{- $path = printf "%s%s/" $path $element }}
+    {{- $bc_pg := site.GetPage $path -}}
 
     {{- if (and ($bc_pg) (gt (len . ) 0))}}
     {{- if (and $index)}}, {{end }}
@@ -78,7 +84,7 @@
        articleBody 에 [[용어]] 대괄호가 그대로 실린다. */ -}}
   "articleBody": {{ partial "wiki/render.html" .Content | safeJS | htmlUnescape | plainify }},
   "wordCount" : "{{ .WordCount }}",
-  "inLanguage": {{ .Language.Lang | default "en-us" }},
+  "inLanguage": {{ .Language.Name | default "en-us" }},
   {{ if .Params.cover.image -}}
   "image":
     {{- if (ne .Params.cover.relative true) -}}

@@ -1,6 +1,9 @@
-{{/* PaperMod 원본은 .Scratch 를 쓴다. hugo server 증분 리빌드마다 Scratch 가 누적돼
-     로컬 검색 인덱스에 같은 글이 계속 중복된다. slice append 로 대체.
-     본문의 [[용어]] 위키링크는 표시명만 남기고 대괄호를 벗겨 색인한다. */}}
+{{- /*
+  PaperMod 원본(themes/PaperMod/layouts/index.json) 복사본.
+  본문의 [[용어]] 위키링크를 표시명만 남기고 대괄호를 벗겨 색인하는 것만 다르다.
+  기준 원본: 969bebd blob 35f5114352a861257e055d0189e7cfc1699e4282
+  원본이 바뀌면 scripts/theme-drift.mjs 가 알려준다. 변경을 옮긴 뒤 위 줄을 고칠 것.
+*/ -}}
 {{- $index := slice -}}
 {{- range site.RegularPages -}}
     {{- if and (not .Params.searchHidden) (ne .Layout `archives`) (ne .Layout `search`) -}}
