@@ -49,8 +49,8 @@ export function makeSite(t) {
       if (r.code !== 0) throw new Error(r.out);
       return r.out;
     },
-    hugo: () => {
-      const r = run('hugo', ['--quiet', '--destination', at('public')]);
+    hugo: (...args) => {
+      const r = run('hugo', ['--quiet', ...args, '--destination', at('public')]);
       if (r.code !== 0) throw new Error(r.out);
     },
     // 브라우저와 같은 방법으로 스텁을 연다. 못 열면 예외.

@@ -25,7 +25,7 @@ before(async () => {
   // 한 글만 다른 키로 잠긴 상태를 흉내 낸다.
   const stub = site.read('content/secret/broken.md');
   site.write('content/secret/broken.md', stub.replace(/^(secret_(?:title_)?iv: ").{4}/gm, '$1AAAA'));
-  site.hugo();
+  site.hugo('--minify'); // 배포와 같은 결과물로 본다
 
   const kc = JSON.parse(site.read('data/secret.json'));
   legacyKey = pbkdf2Sync(PW, Buffer.from(kc.salt, 'base64url'), kc.iter, 32, 'sha256').toString('base64');
